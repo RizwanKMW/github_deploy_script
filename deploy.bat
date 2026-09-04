@@ -13,7 +13,8 @@ set "REMOTE_HOST=username@IpAddress"
 set "REMOTE_PORT=21098"
 set "REMOTE_PASS=PASSWORD_HERE"
 set "REMOTE_DIR=public_html"
-set "REMOTE_GIT_URL=git@github.com:username/repositry.gat"
+set "REMOTE_GIT_URL=git@github.com:username/repositry.git"
+
 
 :: local only like .env its own copy and pushes/pulls never touch them. Space-separated list.
 set "LOCAL_ONLY_FILES=.env config.php"
@@ -22,6 +23,10 @@ set "LOCAL_ONLY_FILES=.env config.php"
 set "PLINK_BASE=plink %REMOTE_HOST% -P %REMOTE_PORT% -pw %REMOTE_PASS%"
 
 :menu
+if not defined UPDATE_CHECKED (
+    set "UPDATE_CHECKED=1"
+    call :check_updates
+)
 echo ============================================
 echo   Git Deploy Handler
 echo   Remote: %REMOTE_HOST%   Folder: %REMOTE_DIR%   Branch: %BRANCH%
@@ -85,6 +90,47 @@ goto :menu
 :: ---------------------------------------------
 :: Subroutines below - no need to edit these
 :: ---------------------------------------------
+
+:check_updates
+git rev-parse --is-inside-work-tree >nul 2>&1
+if errorlevel 1 exit /b 0
+
+echo Checking origin/%BRANCH% for updates...
+git fetch origin %BRANCH% >nul 2>&1
+if errorlevel 1 (
+    echo Could not reach origin, skipping update check.
+    echo.
+    exit /b 0
+)
+
+set "BEHIND="
+for /f %%i in ('git rev-list HEAD..origin/%BRANCH% --count 2^>nul') do set "BEHIND=%%i"
+if not defined BEHIND set "BEHIND=0"
+
+if "!BEHIND!"=="0" (
+    echo Local copy is up to date.
+    echo.
+) else (
+    echo.
+    echo ============================================
+    echo   WARNING: Your local copy is !BEHIND! commit^(s^) behind origin/%BRANCH%.
+    echo   Someone else may have pushed changes since you last pulled.
+    echo ============================================
+    set "PULLCHOICE="
+    set /p PULLCHOICE="Pull latest changes now before continuing? (Y/N): "
+    if /i "!PULLCHOICE!"=="Y" (
+        git pull origin %BRANCH%
+        if errorlevel 1 (
+            echo Pull failed - you may have local changes conflicting. Resolve manually before deploying.
+        ) else (
+            echo Local copy updated.
+        )
+    ) else (
+        echo Continuing with your old local copy - deploying now may overwrite others' changes.
+    )
+    echo.
+)
+exit /b 0
 
 :commit_and_push
 echo Creating local .gitignore...
